@@ -248,7 +248,7 @@ paths:
           description: meta data of execution
           required: true
           schema:
-            $ref: "#/definitions/ExecutionInfo"         
+            $ref: "#/definitions/ExecutionUpdateInput"         
       responses:
         200:
           description: "Success"
@@ -379,6 +379,8 @@ paths:
         - Execution
       description: Set boundary_elem_id to determine the scope of AUTO execution
       operationId: set_boundary_element
+      security:
+        - UserSecurity: ["execute:wsts", "execute:testbed", "execute:sit", "execute:other"]
       parameters:
         - $ref: "#/parameters/execution_id"  
         - name: elem_id
@@ -2257,7 +2259,7 @@ paths:
           description: Status of venue
           required: true
           schema:
-            $ref: "#/definitions/VenueStatus"  
+            $ref: "#/definitions/VenueStatusInput"  
       responses:
         204:
           description: "Updated"
@@ -4386,6 +4388,8 @@ paths:
       tags:
         - Logging
       operationId: "get_logging"
+      security:
+        - UserSecurity: ["admin"]
       responses:
         200:
           description: "Logging status info"
@@ -4568,10 +4572,23 @@ definitions:
         enum:   
         - UNRESOLVED
         - RESOLVED        
+    additionalProperties: false
 
   ProcedureConversation:
     allOf:
-    - $ref: '#/definitions/ProcedureConversationInput'
+    - type: object
+      properties:
+        type:
+          type: string
+          description: type of comment
+          enum:   
+          - COMMENT
+        status:
+          description: status of this conversation
+          type: string
+          enum:   
+          - UNRESOLVED
+          - RESOLVED        
     - type: object    
       properties:
         conversation_id:  
@@ -4603,10 +4620,25 @@ definitions:
         enum:   
         - UNRESOLVED
         - RESOLVED        
+    additionalProperties: false
 
   Conversation:
     allOf:
-    - $ref: '#/definitions/ConversationInput'
+    - type: object
+      properties:
+        type:
+          type: string
+          description: type of comment
+          enum:   
+          - COMMENT
+          - ACTIVITY_REPORT_COMMENT
+          - DATA_REVIEW_COMMENT
+        status:
+          description: status of this conversation
+          type: string
+          enum:   
+          - UNRESOLVED
+          - RESOLVED        
     - type: object    
       properties:
         conversation_id:  
@@ -4628,10 +4660,15 @@ definitions:
       content:
         type: string
         description: comment text in HTML
+    additionalProperties: false
         
   Comment:
     allOf:
-    - $ref: '#/definitions/CommentInput'
+    - type: object
+      properties:
+        content:
+          type: string
+          description: comment text in HTML
     - type: object    
       properties:
         comment_id:  
@@ -5357,10 +5394,161 @@ definitions:
         description: Number of unresolved conversations
         type: integer
   ExecutionInfoInput:
-    allOf:
-    - $ref: '#/definitions/ExecutionInfo'
+    description: >-
+      Input to create an execution: the venue (the only field the UI sends through core), the test
+      conductor that core sets from the token, and the settings core copies from the current execution
+      when it starts the child execution of a called procedure. Everything else is set by archive.
+    type: object
     required:
-    - venue_id        
+    - venue_id
+    properties:
+      venue_id:
+        description: id of the venue on which the execution runs
+        type: string
+      test_conductors:
+        description: The caller (core sends the token's user name)
+        type: array
+        items:
+          type: string
+      mode:
+        description: execution mode
+        type: string
+        enum:
+          - MANUAL
+          - AUTO
+      delay:
+        description: time in seconds to wait before executing the next step in AUTO mode
+        type: integer
+      pause_conditions:
+        description: conditions to pause automatic execution
+        type: object
+        properties:
+          on_fail:
+            type: boolean
+          on_error:
+            type: boolean
+          on_section_end:
+            type: boolean
+          on_procedure_end:
+            type: boolean
+          on_manual_input:
+            type: boolean
+          on_command:
+            type: boolean
+          on_break_point:
+            type: boolean
+      flight_dictionary_version:
+        type: string
+      sse_dictionary_version:
+        type: string
+      participants:
+        type: array
+        items:
+          type: string
+      redline_approvers:
+        type: array
+        items:
+          type: string
+      parent_execution_id:
+        description: id of the execution that called the procedure
+        type: string
+      parent_procedure_section_id:
+        description: id of the call-procedure element in the parent execution
+        type: string
+      description:
+        type: string
+    additionalProperties: false
+
+  ExecutionUpdateInput:
+    description: >-
+      Fields of an execution that PATCH may change: the ones core accepts from the UI and from the
+      execution service (core_server ExecutionUpdateInput), plus test_conductors, venue_id and
+      venue_name, which core sets when it resumes a suspended execution. Transitions, times, counts,
+      run_for_score, used_procedures and files are not accepted; status changes that close or suspend
+      an execution go through POST /executions/{execution_id}/status.
+    type: object
+    additionalProperties: false
+    properties:
+      description:
+        description: A high level description of the execution
+        type: string
+      activity_report_content:
+        description: input for activity report
+        type: string
+      data_review_content:
+        description: input for data review
+        type: string
+      mode:
+        description: execution mode
+        type: string
+        enum:
+          - MANUAL
+          - AUTO
+      delay:
+        description: time in seconds to wait before executing the next step in AUTO mode
+        type: integer
+      pause_conditions:
+        description: conditions to pause automatic execution
+        type: object
+        properties:
+          on_fail:
+            type: boolean
+          on_error:
+            type: boolean
+          on_section_end:
+            type: boolean
+          on_procedure_end:
+            type: boolean
+          on_manual_input:
+            type: boolean
+          on_command:
+            type: boolean
+          on_break_point:
+            type: boolean
+      flight_dictionary_version:
+        description: The version of the flight dictionary selected for this execution
+        type: string
+      sse_dictionary_version:
+        description: The version of the SSE dictionary selected for this execution
+        type: string
+      participants:
+        description: List of users who can update inputs to step
+        type: array
+        items:
+          type: string
+      redline_approvers:
+        description: List of users who can approve redline/blueline changes
+        type: array
+        items:
+          type: string
+      current_step_id:
+        description: id of the current step
+        type: string
+      current_step_title:
+        description: title of the current step
+        type: string
+      current_step_number:
+        description: number of the current step
+        type: string
+      status:
+        description: Status of execution (open statuses only)
+        type: string
+        enum:
+          - IDLE
+          - RUNNING
+          - PAUSED
+          - HALTED
+      test_conductors:
+        description: Set by core when it resumes a suspended execution
+        type: array
+        items:
+          type: string
+      venue_id:
+        description: Set by core when it resumes a suspended execution
+        type: string
+      venue_name:
+        description: Set by core when it resumes a suspended execution
+        type: string
 
   DiscardInput:
     description: input to discard elements
@@ -5529,6 +5717,34 @@ definitions:
         type: string
         description: human readable message of the notice  
 
+  VenueStatusInput:
+    description: >-
+      New status of a venue. Core marks a venue IN_USE (with test_conductor, execution_id and
+      started_on) when an execution starts or resumes, and releases it (AVAILABLE with empty
+      test_conductor and execution_id); the Admin page sets AVAILABLE, DOWN, UNKNOWN or RETIRED.
+      Core's own VenueStatusInput lists only the four statuses the Admin page may set, because core
+      sets IN_USE itself.
+    type: object
+    required:
+    - status
+    properties:
+      status:
+        type: string
+        description: Status of venue
+        enum:
+        - AVAILABLE
+        - IN_USE
+        - DOWN
+        - UNKNOWN
+        - RETIRED
+      test_conductor:
+        type: string
+      execution_id:
+        type: string
+      started_on:
+        type: string
+    additionalProperties: false
+
   VenueGroupInput:
     type: object
     properties:
@@ -5648,6 +5864,7 @@ definitions:
         description: The type of the procedure
         type: string
         enum:
+            - ''
             - STR
             - SOP
             - Template
@@ -5726,9 +5943,6 @@ definitions:
       locked_by:
         description: The user who has the edit lock of the working copy.
         type: string          
-      obsolete:
-        description: true if the procedure has been obsoleted
-        type: boolean
       hazardous:
         description: true if the procedure includes hazardous activities
         type: boolean   
@@ -5775,6 +5989,9 @@ definitions:
   ProcedureLabelInput:
     description: input to create a procedure label
     type: object
+    required:
+    - name
+    - description
     properties:
       name: 
         description: Name of the procedure label
@@ -5849,12 +6066,6 @@ definitions:
       version_description:
         description: Description of the version
         type: string
-      version_author:
-        description: The user who created this version 
-        type: string        
-      api_version:
-        description: Indicates the version of the Ingenium API used to create the procedure version
-        type: string
       flight_dictionary_version:
         description: The version of the flight dictionary selected for this version
         type: string    
@@ -5864,10 +6075,6 @@ definitions:
       institutional_release_id:
         description: The corresponding release id in the institutional CM
         type: string            
-      files:
-        type: array
-        items:
-          $ref: '#/definitions/FileInfo'   
     additionalProperties: false          
 
   ProcedureVersionInfo:
