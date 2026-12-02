@@ -8,6 +8,7 @@ const removeEmptyLines = require("remove-blank-lines");
 
 var base_funcs = require('./base_funcs');
 var definitions = require('../definitions.js');
+var aql = require('./helpers/aql.js');
 
 var config = require('../config.js');
 
@@ -32,38 +33,32 @@ var getProcedureVersionId = async function(procedure_id, version) {
 
 var getProcedures = async function(offset, limit, title, description, procedure_id, institutional_id, 
     author, versioned, procedure_type, hazardous, label, released, obsolete, sort, sort_by) {  
-  let offset_limit = '';
-  if (offset !== null && limit !== null) {
-    offset_limit = `LIMIT ${offset}, ${limit}`  
-  } else if (limit !== null) {
-    offset_limit = `LIMIT ${limit}` 
-  } else if (offset !== null) {
-    log.warning('Not allowed to specify only offset in query');
-  }
+  const binder = aql.createBinder();
+  const offset_limit = aql.limitClause(binder, offset, limit, () => log.warning('Not allowed to specify only offset in query'));
 
   let title_filter = '';
   if (title !== null) {
-    title_filter = `FILTER LIKE(doc.title, "%${title}%", true)`;  
+    title_filter = aql.likeFilter(binder, 'doc.title', title);  
   }
   
   let description_filter = '';
   if (description !== null) {
-    description_filter = `FILTER LIKE(doc.description, "%${description}%", true)`;  
+    description_filter = aql.likeFilter(binder, 'doc.description', description);  
   }
 
   let procedure_id_filter = '';
   if (procedure_id !== null) {
-    procedure_id_filter = `FILTER LIKE(doc.procedure_id, "%${procedure_id}%", true)`;  
+    procedure_id_filter = aql.likeFilter(binder, 'doc.procedure_id', procedure_id);  
   }  
 
   let institutional_id_filter = '';
   if (institutional_id !== null) {
-    institutional_id_filter = `FILTER LIKE(doc.institutional_id, "%${institutional_id}%", true)`;  
+    institutional_id_filter = aql.likeFilter(binder, 'doc.institutional_id', institutional_id);  
   }  
   
   let author_filter = '';
   if (author !== null) {
-    author_filter = `FILTER LIKE(doc.author, "%${author}%", true)`;  
+    author_filter = aql.likeFilter(binder, 'doc.author', author);  
   }
   
   let versioned_filter = '';
@@ -73,7 +68,7 @@ var getProcedures = async function(offset, limit, title, description, procedure_
 
   let procedure_type_filter = '';
   if (procedure_type !== null) {
-    procedure_type_filter =  `FILTER LIKE(doc.procedure_type, "%${procedure_type}%", true)`;  
+    procedure_type_filter =  aql.likeFilter(binder, 'doc.procedure_type', procedure_type);  
   }
 
   let hazardous_filter = '';
@@ -83,7 +78,7 @@ var getProcedures = async function(offset, limit, title, description, procedure_
 
   let label_filter = '';
   if (label !== null) {
-    label_filter = `FILTER LIKE(doc.labels, "%${label}%", true)`;  
+    label_filter = aql.likeFilter(binder, 'doc.labels', label);  
   }
   
   let released_filter = '';
@@ -96,7 +91,7 @@ var getProcedures = async function(offset, limit, title, description, procedure_
     obsolete_filter = obsolete ? `FILTER doc.obsolete == true` : `FILTER doc.obsolete == false`;  
   }  
   
-  let sort_option = `SORT doc.${sort_by === null ? 'time_created' : sort_by.toLowerCase()} ${sort === null ? 'DESC' : sort}`
+  const sort_option = aql.sortClause('doc', sort_by, sort, 'time_created', 'DESC');
   
   // Note: make sure offset_limit is the last filter so that it is applied after other filters have been applied.
   let q_str =
@@ -124,7 +119,7 @@ var getProcedures = async function(offset, limit, title, description, procedure_
   let cursor = null;
   let data = null;
   try {
-    cursor = await db.query(q_str, {}, {'count': true, 'fullCount': true});
+    cursor = await db.query(q_str, binder.vars, {'count': true, 'fullCount': true});
     data = await cursor.all();
   } catch (err) {
     let msg = 'Failed to get procedures from DB: {0}'.format(get_sj_error_message(err));
@@ -1243,12 +1238,12 @@ var deleteProcedure = async function (procedure_id) {
       `
       FOR vertex, edge
         IN 1..1000
-        OUTBOUND '${target_id}'
-        GRAPH 'procedure_graph'
+        OUTBOUND @start
+        GRAPH @graph
         OPTIONS {bfs: true}
         RETURN {v_id: vertex._id, v_key: vertex._key, e_id: edge._id, e_key: edge._key}
       `,
-      {},
+      {start: target_id, graph: 'procedure_graph'},
       {count: true}
     );
     entries = await cursor.all();
@@ -1305,7 +1300,7 @@ var deleteProcedure = async function (procedure_id) {
 var getProcedureLatestVersion = async function (procedure_id) {
   let q_str = `
   FOR doc IN procedureVersion
-  FILTER doc.procedure_id == "${procedure_id}"
+  FILTER doc.procedure_id == @procedure_id
   SORT doc.version DESC  
   LIMIT 0, 1
   RETURN { version: doc.version, version_id: doc.version_id }
@@ -1316,7 +1311,7 @@ var getProcedureLatestVersion = async function (procedure_id) {
   let cursor = null;
   let docs = null;
   try {
-    cursor = await db.query(q_str);
+    cursor = await db.query(q_str, {'procedure_id': String(procedure_id)});
     docs = await cursor.all();
   } catch (err) {
     return Promise.reject('Failed to get procedure version from DB: ' + get_sj_error_message(err)); 
@@ -1341,7 +1336,7 @@ var getProcedureLatestVersion = async function (procedure_id) {
 var getProcedureCurrentVersion = async function (procedure_id) {
   let q_str = `
   FOR doc IN procedureVersion
-  FILTER doc.procedure_id == "${procedure_id}"
+  FILTER doc.procedure_id == @procedure_id
   FILTER doc.status != "OBSOLETE"
   SORT doc.version DESC  
   LIMIT 0, 1
@@ -1353,7 +1348,7 @@ var getProcedureCurrentVersion = async function (procedure_id) {
   let cursor = null;
   let docs = null;
   try {
-    cursor = await db.query(q_str);
+    cursor = await db.query(q_str, {'procedure_id': String(procedure_id)});
     docs = await cursor.all();
   } catch (err) {
     return Promise.reject('Failed to get procedure version from DB: ' + get_sj_error_message(err)); 
@@ -1378,7 +1373,7 @@ var getProcedureCurrentVersion = async function (procedure_id) {
 var getProcedureCurrentReleasedVersion = async function (procedure_id) {
   let q_str = `
   FOR doc IN procedureVersion
-  FILTER doc.procedure_id == "${procedure_id}"
+  FILTER doc.procedure_id == @procedure_id
   FILTER doc.status == "RELEASED" 
   SORT doc.version DESC  
   LIMIT 0, 1
@@ -1391,7 +1386,7 @@ var getProcedureCurrentReleasedVersion = async function (procedure_id) {
   let cursor = null;
   let docs = null;
   try {
-    cursor = await db.query(q_str);
+    cursor = await db.query(q_str, {'procedure_id': String(procedure_id)});
     docs = await cursor.all();
   } catch (err) {
     return Promise.reject('Failed to get current released version from DB: ' + get_sj_error_message(err)); 
@@ -1599,12 +1594,12 @@ var deleteProcedureVersion = async function (procedure_id, version, force=false)
       `
       FOR vertex, edge, path
         IN 1..10000
-        OUTBOUND '${target_id}'
-        GRAPH 'procedure_graph'
+        OUTBOUND @start
+        GRAPH @graph
         OPTIONS {bfs: true}
         RETURN {v_id: vertex._id, v_key: vertex._key, e_id: edge._id, e_key: edge._key}
       `,
-      {},
+      {start: target_id, graph: 'procedure_graph'},
       {count: true}
     );
     entries = await cursor.all();
@@ -1654,38 +1649,32 @@ var deleteProcedureVersion = async function (procedure_id, version, force=false)
 
 var getProcedureVersions = async function(procedure_id, offset, limit, version_description, 
     institutional_release_id, version_author, status, sort, sort_by) {  
-  let offset_limit = '';
-  if (offset !== null && limit !== null) {
-    offset_limit = `LIMIT ${offset}, ${limit}`  
-  } else if (limit !== null) {
-    offset_limit = `LIMIT ${limit}` 
-  } else if (offset !== null) {
-    log.warning('Not allowed to specify only offset in query');
-  }
+  const binder = aql.createBinder();
+  const offset_limit = aql.limitClause(binder, offset, limit, () => log.warning('Not allowed to specify only offset in query'));
 
-  let procedure_id_filter = `FILTER doc.procedure_id == "${procedure_id}"`;  
+  let procedure_id_filter = aql.compareFilter(binder, 'doc.procedure_id', '==', procedure_id);  
 
   let version_description_filter = '';
   if (version_description !== null) {
-    version_description_filter = `FILTER LIKE(doc.version_description, "%${version_description}%", true)`;  
+    version_description_filter = aql.likeFilter(binder, 'doc.version_description', version_description);  
   }
 
   let institutional_release_id_filter = '';
   if (institutional_release_id !== null) {
-    institutional_release_id_filter = `FILTER LIKE(doc.institutional_release_id, "%${institutional_release_id}%", true)`;  
+    institutional_release_id_filter = aql.likeFilter(binder, 'doc.institutional_release_id', institutional_release_id);  
   }  
   
   let version_author_filter = '';
   if (version_author !== null) {
-    version_author_filter = `FILTER LIKE(doc.version_author, "%${version_author}%", true)`;  
+    version_author_filter = aql.likeFilter(binder, 'doc.version_author', version_author);  
   }  
   
   let status_filter = '';
   if (status !== null) {
-    status_filter = `FILTER doc.status == "${status}"`;  
+    status_filter = aql.compareFilter(binder, 'doc.status', '==', status);  
   }
   
-  let sort_option = `SORT doc.${sort_by === null ? 'time_versioned' : sort_by.toLowerCase()} ${sort === null ? 'DESC' : sort}`
+  const sort_option = aql.sortClause('doc', sort_by, sort, 'time_versioned', 'DESC');
   
   // Note: make sure offset_limit is the last filter so that it is applied after other filters have been applied.
   let q_str =
@@ -1707,7 +1696,7 @@ var getProcedureVersions = async function(procedure_id, offset, limit, version_d
   let cursor = null;
   let data = null;
   try {
-    cursor = await db.query(q_str, {}, {'count': true, 'fullCount': true});
+    cursor = await db.query(q_str, binder.vars, {'count': true, 'fullCount': true});
     data = await cursor.all();
   } catch (err) {
     return Promise.reject('Failed to get procedure versions from DB: ' + get_sj_error_message(err)); 
@@ -1730,7 +1719,8 @@ var getProcedureVersions = async function(procedure_id, offset, limit, version_d
  */
 var getElementsFromProcedure = async function (procedure_id, elem_type, step_type, offset, limit, sort, description) {
 
-  let query_str = 'FOR doc IN procedureElement FILTER doc.procedure_id == "' + procedure_id + '" ';
+  const bind_vars = {'procedure_id': String(procedure_id)};
+  let query_str = 'FOR doc IN procedureElement FILTER doc.procedure_id == @procedure_id ';
   
   // TODO: we need to set version for elements
   query_str += '&& doc._version == 0 '
@@ -1739,11 +1729,13 @@ var getElementsFromProcedure = async function (procedure_id, elem_type, step_typ
   // TODO: Order the list according to the step order in procedure
 
   if(elem_type != null) {
-    query_str += '&& doc.elem_type == "' + elem_type + '" '
+    query_str += '&& doc.elem_type == @elem_type '
+    bind_vars['elem_type'] = String(elem_type);
   }
 
   if(step_type != null) {
-    query_str += '&& doc.step_type == "' + step_type + '" '
+    query_str += '&& doc.step_type == @step_type '
+    bind_vars['step_type'] = String(step_type);
   }
 
   query_str += 'RETURN doc'
@@ -1753,7 +1745,7 @@ var getElementsFromProcedure = async function (procedure_id, elem_type, step_typ
   let cursor = null;
   let data = null;
   try {
-    cursor = await db.query(query_str, {}, {"count": true});
+    cursor = await db.query(query_str, bind_vars, {"count": true});
     data = await cursor.all();
   } catch (err) {
     return Promise.reject('Failed to get procedure elements from DB: ' + get_sj_error_message(err)); 
@@ -2402,8 +2394,8 @@ var getReferencingProcedureVersions = async function(procedure_id, version) {
   let q_str = `
   FOR elem IN procedureElement
   FILTER elem.elem_type == "PROCEDURE_SECTION"
-  FILTER elem.authoring_user_input.reference_procedure_id == "${procedure_id}"
-  FILTER elem.authoring_user_input.reference_procedure_version == ${version}
+  FILTER elem.authoring_user_input.reference_procedure_id == @procedure_id
+  FILTER elem.authoring_user_input.reference_procedure_version == @version
   RETURN elem
   `;  
 
@@ -2411,7 +2403,7 @@ var getReferencingProcedureVersions = async function(procedure_id, version) {
   let procedure_sections = null;
 
   try {
-    cursor = await db.query(q_str);
+    cursor = await db.query(q_str, {'procedure_id': String(procedure_id), 'version': version});
     procedure_sections = await cursor.all();
   } catch (err) {
     return Promise.reject('Failed to get procedure sections from DB: ' + get_sj_error_message(err)); 
@@ -2747,3 +2739,4 @@ module.exports.checkElementVersioned = checkElementVersioned
 module.exports.checkElementNotVersioned = checkElementNotVersioned
 module.exports.checkCircularReferenceElem = checkCircularReferenceElem
 module.exports.replaceProcedureElement = replaceProcedureElement
+module.exports.getReferencingProcedureVersions = getReferencingProcedureVersions
