@@ -53,7 +53,7 @@ npm install
 
 ## Usage
 
-All endpoints are versioned under `/api/v5` ([`config.js`](config.js), [`api/swagger.yaml`](api/swagger.yaml)). Every operation except `/health` requires an `Authorization: Bearer <jwt>` header; the token is verified with RS256 against the key configured via `PUBLIC_PEM`, and its `scopes` claim is matched against the scopes each operation requires (`securityDefinitions.UserSecurity` in `api/swagger.yaml`, enforced in [`index.js`](index.js)).
+All endpoints are versioned under `/api/v5` ([`config.js`](config.js), [`api/swagger.yaml`](api/swagger.yaml)). Every operation except `/health` requires an `Authorization: Bearer <jwt>` header; the token is verified with RS256 against the key configured via `PUBLIC_PEM`, and its `scopes` claim is matched against the scopes each operation requires (`securityDefinitions.UserSecurity` in `api/swagger.yaml`, enforced by [`api/helpers/user_security.js`](api/helpers/user_security.js)).
 
 Example — create an execution (requires `execute:wsts`, `execute:testbed`, `execute:sit`, or `execute:other`; `venue_id` is the only required field, per `ExecutionInfoInput` in `api/swagger.yaml`):
 ```bash
