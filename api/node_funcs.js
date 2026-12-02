@@ -12,6 +12,7 @@ const removeEmptyLines = require("remove-blank-lines");
 var base_funcs = require('./base_funcs.js');
 var procedure_funcs = require('./procedure_funcs.js');
 var definitions = require('../definitions.js');
+var aql = require('./helpers/aql.js');
 
 var config = require('../config.js');
 
@@ -717,12 +718,12 @@ var deleteExecution = async function (execution_id) {
       `
       FOR vertex, edge
         IN 1..10000
-        OUTBOUND '${target_id}'
-        GRAPH 'execution_graph'
+        OUTBOUND @start
+        GRAPH @graph
         OPTIONS {bfs: true}
         RETURN {v_id: vertex._id, v_key: vertex._key, e_id: edge._id, e_key: edge._key}
       `,
-      {},
+      {start: target_id, graph: 'execution_graph'},
       {count: true}
     );
     res = await cursor.all();
@@ -1243,29 +1244,24 @@ var getExecutions = async function (offset, limit, sort, sort_by, execution_id, 
   let cursor = null;
   let data = null;
 
-  let offset_limit = '';
-  if (offset !== null && limit !== null) {
-    offset_limit = `LIMIT ${offset}, ${limit}`  
-  } else if (limit !== null) {
-    offset_limit = `LIMIT ${limit}` 
-  } else if (offset !== null) {
-    log.warning('Not allowed to specify only offset in query');
-  }
+  const binder = aql.createBinder();
+  const bind = binder.bind;
+
+  const offset_limit = aql.limitClause(binder, offset, limit, () => log.warning('Not allowed to specify only offset in query'));
   
   let execution_id_filter = '';
   if (execution_id !== null) {
-    execution_id_filter = `FILTER LIKE(doc.execution_id, "%${execution_id}%", true)`;  
+    execution_id_filter = aql.likeFilter(binder, 'doc.execution_id', execution_id);
   }
     
   let description_filter = '';
   if (description !== null) {
-    description_filter = `FILTER LIKE(doc.description, "%${description}%", true)`;  
+    description_filter = aql.likeFilter(binder, 'doc.description', description);
   }
   
   let status_filter = '';
   if (statuses && statuses.length > 0) {
-    let statuses_str = statuses.map(status => `"${status}"`).join(',');
-    status_filter = `FILTER doc.status IN [${statuses_str}]`;  
+    status_filter = `FILTER doc.status IN ${bind(statuses.map(String))}`;  
   }
   
   let completed_filter = '';
@@ -1275,29 +1271,29 @@ var getExecutions = async function (offset, limit, sort, sort_by, execution_id, 
   
   let from_time_filter = '';
   if (from_time !== null) {
-    from_time_filter = `FILTER doc.time_started >= "${from_time}"`;  
+    from_time_filter = aql.compareFilter(binder, 'doc.time_started', '>=', from_time);
   }
   
   let to_time_filter = '';
   if (to_time !== null) {
-    to_time_filter = `FILTER doc.time_started <= "${to_time}"`;  
+    to_time_filter = aql.compareFilter(binder, 'doc.time_started', '<=', to_time);
   }
 
   let venue_id_filter = '';
   if (venue_id !== null) {
-    venue_id_filter = `FILTER LIKE(doc.venue_id, "%${venue_id}%", true)`;  
+    venue_id_filter = aql.likeFilter(binder, 'doc.venue_id', venue_id);
   }
 
   let venue_name_filter = '';
   if (venue_name !== null) {
-    venue_name_filter = `FILTER LIKE(doc.venue_name, "%${venue_name}%", true)`;  
+    venue_name_filter = aql.likeFilter(binder, 'doc.venue_name', venue_name);
   }  
 
   let venue_type_filter = '';
   if (venue_type !== null) {
     venue_type_filter = `
   LET venue_doc = DOCUMENT("venue", doc.venue_id)
-  FILTER venue_doc.type == "${venue_type}"
+  ${aql.compareFilter(binder, 'venue_doc.type', '==', venue_type)}
   `  
   }
   
@@ -1306,7 +1302,7 @@ var getExecutions = async function (offset, limit, sort, sort_by, execution_id, 
     test_conductor_filter = `
   LET matched_conductors = (
     FOR test_conductor IN doc.test_conductors
-      FILTER LIKE(test_conductor, "%${test_conductor}%", true)
+      FILTER LIKE(test_conductor, CONCAT("%", ${bind(String(test_conductor))}, "%"), true)
         RETURN test_conductor
   )
   FILTER LENGTH(matched_conductors) > 0
@@ -1340,19 +1336,19 @@ var getExecutions = async function (offset, limit, sort, sort_by, execution_id, 
 
 
   if (procedure_id !== null) {
-    active_procedure_filters.push(`      FILTER LIKE(used_procedure.procedure_id, "%${procedure_id}%", true)`);
+    active_procedure_filters.push(`      ${aql.likeFilter(binder, 'used_procedure.procedure_id', procedure_id)}`);
   }
   
   if (version !== null) {
-    active_procedure_filters.push(`      FILTER used_procedure.version == ${version}`);
+    active_procedure_filters.push(`      FILTER used_procedure.version == ${bind(Number(version))}`);
   }
 
   if (institutional_id !== null) {
-    active_procedure_filters.push(`      FILTER LIKE(used_procedure.institutional_id, "%${institutional_id}%", true)`);  
+    active_procedure_filters.push(`      ${aql.likeFilter(binder, 'used_procedure.institutional_id', institutional_id)}`);  
   }
 
   if (institutional_release_id !== null) {
-    active_procedure_filters.push(`      FILTER LIKE(used_procedure.institutional_release_id, "%${institutional_release_id}%", true)`); 
+    active_procedure_filters.push(`      ${aql.likeFilter(binder, 'used_procedure.institutional_release_id', institutional_release_id)}`); 
   }
 
   let used_procedure_filter = '';
@@ -1367,7 +1363,7 @@ ${active_procedure_filters.join('\n')}
   `;  
   }
 
-  let sort_option = `SORT doc.${sort_by === null ? 'time_started' : sort_by.toLowerCase()} ${sort === null ? 'DESC' : sort}`
+  const sort_option = aql.sortClause('doc', sort_by, sort, 'time_started', 'DESC');
   
   // Note: make sure offset_limit is the last filter so that it is applied after other filters have been applied.
   let q_str =
@@ -1392,7 +1388,7 @@ FOR doc in execution
   q_str = removeEmptyLines(q_str);
 
   try {
-    cursor = await db.query(q_str, {}, {'count': true, 'fullCount': true});
+    cursor = await db.query(q_str, binder.vars, {'count': true, 'fullCount': true});
     data = await cursor.all();
   } catch (err) {
     return Promise.reject('Failed to get executions from DB: ' + get_sj_error_message(err)); 
@@ -1452,30 +1448,24 @@ var createVenueGroup = async function(venueGroupInput) {
  */
 var getVenueGroups = async function (offset, limit, sort, status, venue_group_name, description) {
 
-  let offset_limit = '';
-  if (offset !== null && limit !== null) {
-    offset_limit = `LIMIT ${offset}, ${limit}`  
-  } else if (limit !== null) {
-    offset_limit = `LIMIT ${limit}` 
-  } else if (offset !== null) {
-    log.warning('Not allowed to specify only offset in query');
-  }  
+  const binder = aql.createBinder();
+  const offset_limit = aql.limitClause(binder, offset, limit, () => log.warning('Not allowed to specify only offset in query'));
 
-  let sort_option = `SORT doc.name ${sort === null ? 'ASC' : sort}`
+  const sort_option = aql.sortClause('doc', null, sort, 'name', 'ASC');
   
   let status_filter = '';
   if (status !== null) {
-    status_filter = `FILTER doc.status =="${status}"`;  
+    status_filter = aql.compareFilter(binder, 'doc.status', '==', status);  
   }
 
   let venue_group_name_filter = '';
   if (venue_group_name !== null) {
-    venue_group_name_filter = `FILTER LIKE(doc.name, "%${venue_group_name}%", true)`;  
+    venue_group_name_filter = aql.likeFilter(binder, 'doc.name', venue_group_name);  
   }
 
   let description_filter = '';
   if (description !== null) {
-    description_filter = `FILTER LIKE(doc.description, "%${description}%", true)`;  
+    description_filter = aql.likeFilter(binder, 'doc.description', description);  
   }
   // Note: make sure offset_limit is the last filter so that it is applied after other filters have been applied.
   let q_str =
@@ -1493,7 +1483,7 @@ var getVenueGroups = async function (offset, limit, sort, status, venue_group_na
   log.trace(`getVenueGroups q_str: ${q_str}`);
 
   try {
-    const cursor = await db.query(q_str, {}, {'count': true, 'fullCount': true});
+    const cursor = await db.query(q_str, binder.vars, {'count': true, 'fullCount': true});
     const data = await cursor.all();
     // fullCount is returned only when LIMIT is used in query. If it is not available, use count instead.
     const fullCount = cursor.extra.stats.hasOwnProperty('fullCount') ? cursor.extra.stats.fullCount : cursor.count;
@@ -1566,51 +1556,45 @@ var updateVenueGroup = async function(venue_group_id, venue_group) {
  */
 var getVenues = async function (offset, limit, sort, status, exclude_status, description, venue_type, venue_name, venue_group_name, venue_group_status) {
 
-  let offset_limit = '';
-  if (offset !== null && limit !== null) {
-    offset_limit = `LIMIT ${offset}, ${limit}`  
-  } else if (limit !== null) {
-    offset_limit = `LIMIT ${limit}` 
-  } else if (offset !== null) {
-    log.warning('Not allowed to specify only offset in query');
-  }  
+  const binder = aql.createBinder();
+  const offset_limit = aql.limitClause(binder, offset, limit, () => log.warning('Not allowed to specify only offset in query'));
 
-  let sort_option = `SORT doc.name ${sort === null ? 'ASC' : sort}`
+  const sort_option = aql.sortClause('doc', null, sort, 'name', 'ASC');
   
   let status_filter = '';
   if (status !== null) {
-    status_filter = `FILTER doc.venue_status.status =="${status}"`;  
+    status_filter = aql.compareFilter(binder, 'doc.venue_status.status', '==', status);  
   }
   
   let exclude_status_filter = '';
   if (exclude_status !== null) {
-    exclude_status_filter = `FILTER doc.venue_status.status !="${exclude_status}"`;  
+    exclude_status_filter = aql.compareFilter(binder, 'doc.venue_status.status', '!=', exclude_status);  
   }  
 
   let description_filter = '';
   if (description !== null) {
-    description_filter = `FILTER LIKE(doc.description, "%${description}%", true)`;  
+    description_filter = aql.likeFilter(binder, 'doc.description', description);  
   }  
 
   let venue_type_filter = '';
   if (venue_type !== null) {
-    venue_type_filter = `FILTER doc.type =="${venue_type}"`;  
+    venue_type_filter = aql.compareFilter(binder, 'doc.type', '==', venue_type);  
   }  
 
   let venue_name_filter = '';
   if (venue_name !== null) {
-    venue_name_filter = `FILTER LIKE(doc.name, "%${venue_name}%", true)`;  
+    venue_name_filter = aql.likeFilter(binder, 'doc.name', venue_name);  
   }
 
   let venue_group_id_filter = `FILTER doc.venue_group_id == vg.venue_group_id`;
   let venue_group_name_filter = '';
   if (venue_group_name !== null) {
-    venue_group_name_filter = `FILTER vg.name == "${venue_group_name}"`;  
+    venue_group_name_filter = aql.compareFilter(binder, 'vg.name', '==', venue_group_name);  
   }
 
   let venue_group_status_filter = '';
   if (venue_group_status !== null) {
-    venue_group_status_filter = `FILTER vg.status == "${venue_group_status}"`;  
+    venue_group_status_filter = aql.compareFilter(binder, 'vg.status', '==', venue_group_status);  
   }
 
   // Note: make sure offset_limit is the last filter so that it is applied after other filters have been applied.
@@ -1635,7 +1619,7 @@ var getVenues = async function (offset, limit, sort, status, exclude_status, des
   log.trace(`getVenues q_str: ${q_str}`);
 
   try {
-    const cursor = await db.query(q_str, {}, {'count': true, 'fullCount': true});
+    const cursor = await db.query(q_str, binder.vars, {'count': true, 'fullCount': true});
     const data = await cursor.all();
 
     // fullCount is returned only when LIMIT is used in query. If it is not available, use count instead.
@@ -1659,25 +1643,19 @@ var getVenues = async function (offset, limit, sort, status, exclude_status, des
  */
 var getProcedureLabels = async function (offset, limit, sort, name, description) {
 
-  let offset_limit = '';
-  if (offset !== null && limit !== null) {
-    offset_limit = `LIMIT ${offset}, ${limit}`  
-  } else if (limit !== null) {
-    offset_limit = `LIMIT ${limit}` 
-  } else if (offset !== null) {
-    log.warning('Not allowed to specify only offset in query');
-  }  
+  const binder = aql.createBinder();
+  const offset_limit = aql.limitClause(binder, offset, limit, () => log.warning('Not allowed to specify only offset in query'));
 
-  let sort_option = `SORT doc.name ${sort === null ? 'ASC' : sort}`
+  const sort_option = aql.sortClause('doc', null, sort, 'name', 'ASC');
   
   let description_filter = '';
   if (description !== null) {
-    description_filter = `FILTER LIKE(doc.description, "%${description}%", true)`;  
+    description_filter = aql.likeFilter(binder, 'doc.description', description);  
   }  
 
   let name_filter = '';
   if (name !== null) {
-    name_filter = `FILTER LIKE(doc.name, "%${name}%", true)`;  
+    name_filter = aql.likeFilter(binder, 'doc.name', name);  
   }
 
   // Note: make sure offset_limit is the last filter so that it is applied after other filters have been applied.
@@ -1695,7 +1673,7 @@ var getProcedureLabels = async function (offset, limit, sort, name, description)
   log.trace(`getProcedureLabels q_str: ${q_str}`);  
 
   try {
-    const cursor = await db.query(q_str, {}, {'count': true, 'fullCount': true});
+    const cursor = await db.query(q_str, binder.vars, {'count': true, 'fullCount': true});
     const data = await cursor.all();
     // fullCount is returned only when LIMIT is used in query. If it is not available, use count instead.
     const fullCount = cursor.extra.stats.hasOwnProperty('fullCount') ? cursor.extra.stats.fullCount : cursor.count;
@@ -1716,7 +1694,7 @@ var getVenueTypeForExecution = async function (execution_id) {
   let q_str =
   `
   FOR execution_doc in execution
-    FILTER execution_doc.execution_id == "${execution_id}"
+    FILTER execution_doc.execution_id == @execution_id
     FOR venue_doc in venue
       FILTER venue_doc.venue_id == execution_doc.venue_id
       RETURN {"venue_type": venue_doc.type}
@@ -1725,7 +1703,7 @@ var getVenueTypeForExecution = async function (execution_id) {
   let cursor = null;
   let data = null;
   try {
-    cursor = await db.query(q_str, {}, {'count': true, 'fullCount': true});
+    cursor = await db.query(q_str, {'execution_id': String(execution_id)}, {'count': true, 'fullCount': true});
     data = await cursor.all();
   } catch (err) {
     return Promise.reject('Failed to get executions from DB: ' + get_sj_error_message(err)); 
@@ -2488,8 +2466,8 @@ var modifyElement = async function(execution_id, elem_id) {
       `
       FOR vertex, edge
         IN 0..10000
-        OUTBOUND '${root_idd}'
-        GRAPH 'execution_graph'
+        OUTBOUND @start
+        GRAPH @graph
         OPTIONS {bfs: true}
         RETURN {
             v: {
@@ -2507,7 +2485,7 @@ var modifyElement = async function(execution_id, elem_id) {
             e: edge
         }
       `,
-      {},
+      {start: root_idd, graph: 'execution_graph'},
       {count: true}
     );
     res = await cursor.all();
@@ -2745,8 +2723,8 @@ var discardElements = async function(execution_id, elem_ids) {
       `
       FOR vertex, edge
         IN 0..10000
-        OUTBOUND '${root_idd}'
-        GRAPH 'execution_graph'
+        OUTBOUND @start
+        GRAPH @graph
         OPTIONS {bfs: true}
         RETURN {
             v: {
@@ -2767,7 +2745,7 @@ var discardElements = async function(execution_id, elem_ids) {
             e: edge
         }
       `,
-      {},
+      {start: root_idd, graph: 'execution_graph'},
       {count: true}
     );
     res = await cursor.all();
