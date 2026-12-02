@@ -13,6 +13,7 @@ var util = require('util');
 var interceptor  = require('express-interceptor');
 var config = require('./config');
 var _ = require('lodash');
+var { createUserSecurity } = require('./api/helpers/user_security');
 
 var log = base_funcs.log;
 log.info(`LOG_LEVEL: ${log.level.toUpperCase()}`);
@@ -144,51 +145,7 @@ base_funcs.init_db()
       app.use(middleware.swaggerMetadata());
 
       app.use(middleware.swaggerSecurity({
-        UserSecurity: function(req, security_defs, required_scopes, cb) {
-          log.trace(`apiPath: ${req.swagger.apiPath}`);
-          log.trace(`method: ${req.method}`);
-
-          // if the scope is explicitly specified as an empty list, do not check the token (e.g., 'health' end point)
-          if (Array.isArray(required_scopes) && (required_scopes.length == 0)) {
-            return cb(null);
-          }      
-
-          let key = '';
-          let authorization_header = req.headers['authorization'] || req.headers['Authorization'] || '';
-          if (authorization_header.toLowerCase().startsWith('bearer ')) {
-            key = authorization_header.substring(7);
-          } 
-    
-          if (key) {
-            let decoded = '';
-            try {
-              decoded = jwt.verify(key, public_pem, {
-                algorithms: ['RS256']
-              });
-            } catch (e) {
-              let err = new Error('access denied: ' + e.toString());
-              err.statusCode = 403;
-              return cb(err);
-            }
-      
-            let scopes = decoded['scopes'];
-  
-            const scope_names = scopes.map(scope => scope.hasOwnProperty('scope') ? scope.scope : scope);
-            log.trace(`scope_names: ${scope_names}`);    
-            let intersection_scopes = _.intersection(scope_names, required_scopes);
-            log.trace(`intersection_scopes: ${intersection_scopes}`);
-    
-            if(intersection_scopes.length > 0) {
-              return cb(null);
-            } else {
-              req.res.status(403).json({'message': 'user does not have the permission'});
-              req.res.end();              
-            }
-          } else {
-            req.res.status(401).json({'message': 'api key was not provided'});
-            req.res.end();
-          }
-        }
+        UserSecurity: createUserSecurity(public_pem)
       }));
 
       // Validate Swagger requests
