@@ -62,7 +62,7 @@ So there are two distinct sources of `400` responses with a similar-looking `{me
 
 - **Custom levels**: `critical: 0, error: 1, warning: 2, info: 3, debug: 4, trace: 5` (note: `warning`, not `warn`; the default Winston level names are overridden entirely).
 - **Format**: `winston.format.combine(splat(), simple(), format(json_formatter)())` — `json_formatter` builds `{timestamp, level, message, ...meta}`, merging a plain-object second log argument's properties directly into the top-level JSON (this is how request-logging attaches `user_name`, `event`, `execution_id`, `procedure_id`, `elem_id` — see below).
-- **Level source**: `process.env.LOG_LEVEL` (lowercased) at startup, default `debug`; mutable at runtime via `PATCH /logging` (`api/node_funcs.js#updateLogging` → `log.level = logging_info.level.toLowerCase()`), readable via `GET /logging` (`getLogging` → `{level: log.level.toUpperCase()}`). Both operations require the `admin` scope for the update (`GET` uses default scopes) — see [API Reference](./API-Reference.md).
+- **Level source**: `process.env.LOG_LEVEL` (lowercased) at startup, default `debug`; mutable at runtime via `PATCH /logging` (`api/node_funcs.js#updateLogging` → `log.level = logging_info.level.toLowerCase()`), readable via `GET /logging` (`getLogging` → `{level: log.level.toUpperCase()}`). Both operations require the `admin` scope — see [API Reference](./API-Reference.md).
 - **Transports**: always `Console`; additionally `File` (path from `LOG_FILE_PATH`, `maxsize: 5MB`, `maxFiles: 2`, `handleExceptions: true`) if that variable is set.
 
 ### Per-request logging (the `express-interceptor` in `index.js`)
