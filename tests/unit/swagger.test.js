@@ -34,7 +34,7 @@ describe('scopes', () => {
   });
 
   test('execution delete names the execute scopes, as in core and the UI abilities', () => {
-    expect(scopesOf(byId.delete_execution)).toEqual(EXECUTE);
+    expect(scopesOf(byId.delete_execution)).toEqual(['admin', ...EXECUTE]);
   });
 
   test('boundary_elem names the execute scopes instead of relying on the default', () => {
