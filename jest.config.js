@@ -51,7 +51,9 @@ module.exports = {
     'controllers/ProceduresService.js',
     'controllers/ProcedureVersionsService.js',
     'controllers/ProcedureService.js',
-    'controllers/ExecutionService.js'
+    'controllers/ExecutionService.js',
+    'api/helpers/aql.js',
+    'api/helpers/user_security.js'
   ],
 
   coveragePathIgnorePatterns: [

@@ -8,12 +8,15 @@
 │   ├── swagger.yaml        # Swagger 2.0 contract: paths, security, schemas (source of truth for the HTTP surface)
 │   ├── base_funcs.js       # DB connection/bootstrap, ArangoDB graph primitives, logging, sanitization helpers
 │   ├── node_funcs.js       # Execution/venue/logging business logic (depends on base_funcs + procedure_funcs)
-│   └── procedure_funcs.js  # Procedure/procedure-version business logic (depends on base_funcs)
+│   ├── procedure_funcs.js  # Procedure/procedure-version business logic (depends on base_funcs)
+│   └── helpers/            # aql.js (bind-variable AQL), user_security.js (JWT scopes)
 ├── controllers/
 │   ├── <Resource>.js        # Thin swagger-tools route handler: unpacks req.swagger.params, calls <Resource>Service
 │   └── <Resource>Service.js # Business-logic adapter: validates/derives inputs, calls api/*_funcs.js, shapes HTTP response
 ├── tests/unit/
-│   ├── api/                # Tests for base_funcs.js / node_funcs.js
+│   ├── api/                # Tests for base_funcs.js / node_funcs.js / procedure_funcs.js (queries, graph queries, audit fixes)
+│   ├── helpers/            # One test file per api/helpers/*.js (100% covered)
+│   ├── swagger.test.js     # Walks api/swagger.yaml (scopes, sort/paging safety, request bodies against the real validator)
 │   ├── controllers/        # Tests for every *Service.js, plus controllers.delegation.test.js
 │   └── mocks/              # testHelpers.js, mockDatabase.js, mockHttpClient.js (no real I/O)
 ├── config.js                # Environment-driven configuration (single source for env var access)
@@ -29,7 +32,7 @@
 
 | Component | Responsibility | Depends on |
 |---|---|---|
-| `index.js` | Process bootstrap: connect/initialize DB, wire Express middleware (body parsing, response-logging interceptor, swagger metadata/security/validation/routing/UI), start HTTP server on port `8010` | `api/base_funcs.js`, `api/node_funcs.js`, `config.js`, `swagger-tools`, `jsonwebtoken` |
+| `index.js` | Process bootstrap: connect/initialize DB, wire Express middleware (body parsing, response-logging interceptor, swagger metadata/security/validation/routing, UI), start HTTP server on port `8010` | `api/base_funcs.js`, `api/node_funcs.js`, `api/helpers/*`, `config.js`, `swagger-tools` |
 | `api/swagger.yaml` | Declares every HTTP path, method, parameters, required OAuth2 "scopes", and response schemas under `basePath: /api/v5`. Each path carries an `x-swagger-router-controller` value that `swagger-tools` uses to route to the matching file in `controllers/` | none (data file) |
 | `controllers/<Resource>.js` | One exported function per `operationId` in `swagger.yaml`. Purely forwards `(req.swagger.params, res, next[, req.headers])` to the same-named function in `<Resource>Service.js` | `controllers/<Resource>Service.js` |
 | `controllers/<Resource>Service.js` | Extracts typed args from swagger params (`args['x']['value']`), calls the relevant `api/node_funcs.js` / `api/procedure_funcs.js` function, maps the result/rejection to an HTTP status + JSON body | `api/base_funcs.js`, `api/node_funcs.js` and/or `api/procedure_funcs.js` |

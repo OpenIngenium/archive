@@ -205,7 +205,7 @@ function get_element_conversation(elem, conversation_id) {
     throw new Error(`Element does not have conversations field`);
   }
   
-  throw new Error(`conversation was not found. elem_id: ${elem_id} conversation_id: ${conversation_id}`);
+  throw new Error(`conversation was not found. elem_id: ${elem['elem_id']} conversation_id: ${conversation_id}`);
 }
 
 
@@ -1104,15 +1104,15 @@ var addElement = async function(root_type, root_id, input_elem, insert_after_id,
       `
       FOR vertex, edge
         IN 0..10000
-        OUTBOUND '${target_parent_idd}'
-        GRAPH '${var_dict.graph_name}'
+        OUTBOUND @start
+        GRAPH @graph
         OPTIONS {bfs: true}
         RETURN {
             v: vertex,
             e: edge
         }
       `,
-      {},
+      {start: target_parent_idd, graph: var_dict.graph_name},
       {count: true}
     );
     res = await cursor.all();
@@ -1549,12 +1549,12 @@ var buildElementTree = async function(var_dict, root_idd, elem_dict, edge_dict) 
       `
       FOR vertex, edge
         IN 0..10000
-        OUTBOUND '${root_idd}'
-        GRAPH '${var_dict.graph_name}'
+        OUTBOUND @start
+        GRAPH @graph
         OPTIONS {bfs: true}
         RETURN {v: vertex, e: edge}
       `,
-      {},
+      {start: root_idd, graph: var_dict.graph_name},
       {count: true}
     );
     res = await cursor.all();
@@ -1899,12 +1899,12 @@ var getVerticesEdges = async function (root_type, root_idd) {
       `
       FOR vertex, edge
         IN 0..10000
-        OUTBOUND '${root_idd}'
-        GRAPH '${var_dict.graph_name}'
+        OUTBOUND @start
+        GRAPH @graph
         OPTIONS {bfs: true}
         RETURN {v: vertex, e: edge}
       `,
-      {},
+      {start: root_idd, graph: var_dict.graph_name},
       {count: true}
     );
     res = await cursor.all();
@@ -1949,10 +1949,10 @@ var getStructure = async function (root_type, root_idd, simple) {
         `
         FOR vertex, edge
           IN 0..10000
-          OUTBOUND '${root_idd}'
-          GRAPH '${var_dict.graph_name}'
+          OUTBOUND @start
+          GRAPH @graph
           OPTIONS {bfs: true}
-          FILTER !CONTAINS(edge._id, '${var_dict.run_record_prefix}')
+          FILTER !CONTAINS(edge._id, @prefix)
           RETURN {
             v: {
               _id: vertex._id,
@@ -1970,7 +1970,7 @@ var getStructure = async function (root_type, root_idd, simple) {
             e: edge
           }
         `,
-        {},
+        {start: root_idd, graph: var_dict.graph_name, prefix: var_dict.run_record_prefix},
         {count: true}
       );
     } else {
@@ -1978,12 +1978,12 @@ var getStructure = async function (root_type, root_idd, simple) {
         `
         FOR vertex, edge
           IN 0..10000
-          OUTBOUND '${root_idd}'
-          GRAPH '${var_dict.graph_name}'
+          OUTBOUND @start
+          GRAPH @graph
           OPTIONS {bfs: true}
           RETURN {v: vertex, e: edge}
         `,
-        {},
+        {start: root_idd, graph: var_dict.graph_name},
         {count: true}
       );
     }
@@ -2069,16 +2069,16 @@ var getConversationStatuses = async function (root_type, root_idd) {
       `
       FOR vertex, edge
         IN 0..10000
-        OUTBOUND '${root_idd}'
-        GRAPH '${var_dict.graph_name}'
+        OUTBOUND @start
+        GRAPH @graph
         OPTIONS {bfs: true}
-        FILTER !CONTAINS(edge._id, '${var_dict.run_record_prefix}')
+        FILTER !CONTAINS(edge._id, @prefix)
         RETURN {
           elem_id: vertex.elem_id,
           conversations: vertex.conversations
         }
       `,
-      {},
+      {start: root_idd, graph: var_dict.graph_name, prefix: var_dict.run_record_prefix},
       {count: true}
     );
     res = await cursor.all();
@@ -2126,12 +2126,12 @@ var getParentElements = async function (root_type, root_idd) {
       `
       FOR vertex, edge
         IN 0..10000
-        INBOUND '${root_idd}'
-        GRAPH '${var_dict.graph_name}'
+        INBOUND @start
+        GRAPH @graph
         OPTIONS {bfs: true}
         RETURN {v: vertex, e: edge}
       `,
-      {},
+      {start: root_idd, graph: var_dict.graph_name},
       {count: true}
     );
     res = await cursor.all();
@@ -2233,11 +2233,11 @@ var getStepStatuses = async function (root_idd) {
       `
       FOR vertex, edge
         IN 0..10000
-        OUTBOUND '${root_idd}'
-        GRAPH '${var_dict.graph_name}'
+        OUTBOUND @start
+        GRAPH @graph
         OPTIONS {bfs: true}
         FILTER vertex.elem_type == 'STEP'
-        FILTER !CONTAINS(edge._id, '${var_dict.run_record_prefix}')
+        FILTER !CONTAINS(edge._id, @prefix)
         RETURN {
           elem_id: vertex.elem_id,
           elem_type: vertex.elem_type,
@@ -2245,7 +2245,7 @@ var getStepStatuses = async function (root_idd) {
           status: vertex.execution.meta_data.status
         }
       `,
-      {},
+      {start: root_idd, graph: var_dict.graph_name, prefix: var_dict.run_record_prefix},
       {count: true},
     );
     res = await cursor.all();
@@ -2313,12 +2313,12 @@ var getElementIds = async function (root_type, root_idd) {
       `
       FOR vertex, edge
         IN 0..10000
-        OUTBOUND '${root_idd}'
-        GRAPH '${var_dict.graph_name}'
+        OUTBOUND @start
+        GRAPH @graph
         OPTIONS {bfs: true}
         RETURN {v: vertex, e: edge}
       `,
-      {},
+      {start: root_idd, graph: var_dict.graph_name},
       {count: true}
     );
     res = await cursor.all();
@@ -2464,12 +2464,12 @@ var getElementsAndEdges = async function (root_type, root_idd) {
       `
       FOR vertex, edge
         IN 0..10000
-        OUTBOUND '${root_idd}'
-        GRAPH '${var_dict.graph_name}'
+        OUTBOUND @start
+        GRAPH @graph
         OPTIONS {bfs: true}
         RETURN {v: vertex, e: edge}
       `,
-      {},
+      {start: root_idd, graph: var_dict.graph_name},
       {count: true}
     );
     res = await cursor.all();
@@ -2643,12 +2643,12 @@ var deleteElement = async function(root_type, elem_id, check_redline) {
       `
       FOR vertex, edge
         IN 0..10000
-        OUTBOUND '${target_parent_idd}'
-        GRAPH '${var_dict.graph_name}'
+        OUTBOUND @start
+        GRAPH @graph
         OPTIONS {bfs: true}
         RETURN {v: vertex, e: edge}
       `,
-      {},
+      {start: target_parent_idd, graph: var_dict.graph_name},
       {count: true}
     );
     res = await cursor.all();
@@ -3267,10 +3267,10 @@ var deleteConversation = async function(root_type, root_id, elem_id, conversatio
   let var_dict = get_root_specific_variables(root_type);
 
   const elem = await getElement(root_type, elem_id);
-  const {conversations, converstation_index, conversation} = 
+  const {conversations, conversation_index, conversation} = 
     get_element_conversation(elem, conversation_id);
 
-    conversations.splice(converstation_index, 1);
+  conversations.splice(conversation_index, 1);
 
   try {
     await var_dict.element_collection.update(elem_id, {'conversations': conversations});

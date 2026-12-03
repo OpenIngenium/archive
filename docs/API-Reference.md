@@ -25,8 +25,10 @@ Each row is one `x-swagger-router-controller` value in `api/swagger.yaml`, imple
 | `ProcedureSection`, `ProcedureProcSection`, `ProcedureStep`, `ProcedureParagraph`, `ProcedureComment`, `ProcedureFile` | `/procedures/{procedure_id}/...` | `author` | Procedure-scoped equivalents of the execution-scoped `Section`/`ProcSection`/`Step`/`Paragraph`/`Comment`/`File` resources, operating on the working copy's element tree |
 | `Venue` | `/venues[...]` | `admin` for create/update/delete; `admin`+`execute:*` for `set_venue_status` (see note below); default scopes for read | Venue CRUD, venue status |
 | `VenueGroup` | `/venue_groups[...]` | `admin` | Venue group CRUD |
-| `Logging` | `/logging` | default scopes for `GET`; `admin` for `PATCH`/update | Read/update the live Winston log level |
+| `Logging` | `/logging` | `admin` for `GET` and `POST` | Read/update the live Winston log level |
 | `Health` | `/health` | none (empty scope list) | Liveness/readiness probe |
+
+`DELETE /executions/{execution_id}` and `POST /executions/{execution_id}/boundary_elem` require an `execute:*` scope. The request bodies of execution create and update, venue status, label, procedure, version, conversation and comment writes are strict (`additionalProperties: false`, unknown fields give 400) and match core_server's schemas; see [Security](./Security.md#request-bodies).
 
 **Documented rationale** (comment in `api/swagger.yaml` next to `set_venue_status`): execute scopes are intentionally allowed on `set_venue_status` — not just `admin` — *"since Core will need to set the venue status to IN_USE when an execution is started. The same API in Core allows only 'admin' scope."* This is one of the few explicit design-rationale comments in the repository, referencing the separate "Ingenium Core" service.
 
